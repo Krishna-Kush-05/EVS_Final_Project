@@ -7,7 +7,10 @@ import streamlit as st
 import numpy as np
 from config import CITIES, FEATURE_COLUMNS, SEVERITY_COLORS, SEVERITY_LABELS
 
-MODEL_PATH = "model/uhi_model.pkl"
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "model" / "uhi_model.pkl"
 
 def load_model():
     """Load the trained XGBoost model if it exists, else return None for rule-based fallback."""
@@ -45,15 +48,15 @@ def fetch_live_temps(lat, lon):
         response.raise_for_status()
         data = response.json()
         current = data.get("current", {})
-        
+
         temp = current.get("temperature_2m")
         hum = current.get("relativehumidity_2m")
         wind = current.get("windspeed_10m")
-        
+
         # If any of the features are missing, return Nones
         if temp is None or hum is None or wind is None:
             return None, None, None
-            
+
         return temp, hum, wind
     except Exception as e:
         # Handle API errors gracefully
@@ -75,8 +78,8 @@ def predict_severity(features, model):
         # Rule-based fallback using Temperature (index 0) and Urban Greenness Ratio (index 5)
         temp = features[0]
         # In FEATURE_COLUMNS, index 5 is Urban Greenness Ratio
-        green = features[5] 
-        
+        green = features[5]
+
         if temp >= 38 and green <= 20:   return 3
         elif temp >= 34 and green <= 35: return 2
         elif temp >= 30 and green <= 50: return 1
@@ -88,23 +91,23 @@ def predict_uhi(city_name):
     """
     if city_name not in CITIES:
         return None
-        
+
     cfg = CITIES[city_name]
-    
+
     # Get urban coords
     urban_lat, urban_lon = cfg["urban"]
     urban_temp, humidity, wind = fetch_live_temps(urban_lat, urban_lon)
-    
+
     # Get rural coords
     rural_lat, rural_lon = cfg["rural"]
     rural_temp, _, _ = fetch_live_temps(rural_lat, rural_lon)
-    
+
     if urban_temp is None or rural_temp is None:
         return None
-        
+
     # UHI Intensity (urban temp - rural temp)
     uhi_intensity = round(urban_temp - rural_temp, 2)
-    
+
     # Build feature vector according to FEATURE_COLUMNS order
     features = [
         urban_temp,                           # live from API
@@ -117,12 +120,12 @@ def predict_uhi(city_name):
         humidity,                             # live from API
         cfg["Annual Rainfall"],               # fixed
     ]
-    
+
     # Predict severity
     severity_idx = predict_severity(features, MODEL)
     severity_label = SEVERITY_LABELS.get(severity_idx, "Unknown")
     color = SEVERITY_COLORS.get(severity_label, "#94a3b8")
-    
+
     return {
         "city": city_name,
         "urban_temp": round(urban_temp, 1),
